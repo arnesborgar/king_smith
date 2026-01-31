@@ -3,11 +3,14 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING
 
 from bleak.backends.device import BLEDevice
 
 from .ftms_controller import FTMSController, TreadmillData
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 STATUS_LOCK_ON_CMD_SECONDS = 3
 
@@ -31,11 +34,22 @@ class WalkingPadApi:
     KS-AP-ZF3 and compatible King Smith walking pads.
     """
 
-    def __init__(self, name: str, ble_device: BLEDevice) -> None:
+    def __init__(
+        self,
+        name: str,
+        ble_device: Optional[BLEDevice],
+        address: str,
+        hass: "HomeAssistant",
+    ) -> None:
         """Create a new walking pad api instance."""
         self._name = name
         self._ble_device = ble_device
-        self._ftms = FTMSController(ble_device)
+        self._address = address
+        self._hass = hass
+        self._ftms: Optional[FTMSController] = None
+        if ble_device:
+            self._ftms = FTMSController(ble_device)
+            self._ftms.register_data_callback(self._on_ftms_data_update)
         
         self._callbacks: list[Callable] = []
         self._status_lock = False
@@ -52,9 +66,6 @@ class WalkingPadApi:
 
         self._last_status: Optional[WalkingPadStatus] = None
         self._last_status_time = 0.0
-
-        # Register for FTMS data updates
-        self._ftms.register_data_callback(self._on_ftms_data_update)
 
     def _on_ftms_data_update(self, data: TreadmillData) -> None:
         """Handle FTMS treadmill data updates."""
@@ -131,7 +142,7 @@ class WalkingPadApi:
     @property
     def connected(self) -> bool:
         """Connection status."""
-        return self._connected and self._ftms.connected
+        return self._connected and self._ftms is not None and self._ftms.connected
 
     @property
     def moving(self) -> bool:
@@ -171,10 +182,28 @@ class WalkingPadApi:
     @property
     def max_speed(self) -> float:
         """Maximum supported speed in km/h."""
+        if self._ftms is None:
+            return 8.0  # Default max speed
         return self._ftms.max_speed
 
     async def connect(self) -> None:
         """Connect to the device."""
+        # Refresh BLEDevice from HA bluetooth component to get fresh device info
+        from homeassistant.components.bluetooth import async_ble_device_from_address
+        
+        fresh_device = async_ble_device_from_address(self._hass, self._address)
+        if fresh_device:
+            self._ble_device = fresh_device
+            if self._ftms is None:
+                self._ftms = FTMSController(fresh_device)
+                self._ftms.register_data_callback(self._on_ftms_data_update)
+            else:
+                self._ftms.update_ble_device(fresh_device)
+            _LOGGER.debug("Refreshed BLEDevice for %s", self._name)
+        elif self._ble_device is None:
+            _LOGGER.warning("Device %s not available for connection", self._name)
+            return
+        
         self._status_lock = True
         try:
             await self._ftms.connect()
@@ -278,7 +307,7 @@ class WalkingPadApi:
 
         # FTMS automatically receives data via notifications
         # Just ensure we're connected
-        if not self._ftms.connected:
+        if self._ftms is None or not self._ftms.connected:
             try:
                 await self.connect()
             except Exception as e:

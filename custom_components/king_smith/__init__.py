@@ -23,29 +23,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     address = entry.data.get(CONF_MAC)
 
+    # Check if any HA scanner available
+    count_scanners = bluetooth.async_scanner_count(hass, connectable=True)
+    if count_scanners < 1:
+        raise ConfigEntryNotReady(
+            "No bluetooth scanner detected. "
+            "Enable the bluetooth integration or ensure an esphome device "
+            "is running as a bluetooth proxy"
+        )
+
+    # Get initial BLE device (may be None if device is off)
     ble_device = bluetooth.async_ble_device_from_address(
-        hass, entry.data.get(CONF_MAC), connectable=True
+        hass, address, connectable=True
     )
-    if ble_device is None:
-        # Check if any HA scanner on:
-        count_scanners = bluetooth.async_scanner_count(hass, connectable=True)
-        if count_scanners < 1:
-            raise ConfigEntryNotReady(
-                "No bluetooth scanner detected. \
-                Enable the bluetooth integration or ensure an esphome device \
-                is running as a bluetooth proxy"
-            )
-        raise ConfigEntryNotReady(f"Could not find Walkingpad with address {address}")
 
     name = entry.data.get(CONF_NAME) or DOMAIN
-    walking_pad = WalkingPadApi(name, ble_device)
+    walking_pad = WalkingPadApi(name, ble_device, address, hass)
 
-    # Connect to the device at startup
-    try:
-        await walking_pad.connect()
-        _LOGGER.info("Connected to Walking Pad: %s", name)
-    except Exception as e:
-        _LOGGER.warning("Initial connection to Walking Pad failed: %s. Will retry on first poll.", e)
+    # Try to connect if device is available
+    if ble_device is not None:
+        try:
+            await walking_pad.connect()
+            _LOGGER.info("Connected to Walking Pad: %s", name)
+        except Exception as e:
+            _LOGGER.warning("Initial connection to Walking Pad failed: %s. Will retry on poll.", e)
+    else:
+        _LOGGER.info("Walking Pad %s not currently available, will connect when discovered", address)
 
     hass.data[DOMAIN][entry.entry_id] = {
         "device": walking_pad,

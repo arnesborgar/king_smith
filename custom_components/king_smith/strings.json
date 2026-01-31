@@ -1,0 +1,34 @@
+{
+    "config": {
+        "step": {
+            "device": {
+                "title": "Configure Walking Pad",
+                "data": {
+                    "name": "Device Name",
+                    "mac": "MAC Address"
+                }
+            }
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Walking Pad Options",
+                "description": "Configure sensor and calendar behavior",
+                "data": {
+                    "realtime_sensors": "Enable real-time sensors (updates every second - increases database writes)",
+                    "calendar_enabled": "Log workouts to calendar",
+                    "calendar_confirm": "Require confirmation before logging (shows notification with Save button)",
+                    "notify_service": "Mobile notify service for actionable notifications (e.g., mobile_app_your_phone). Leave empty to disable.",
+                    "calendar_entity": "Calendar entity ID (e.g., calendar.workout)"
+                }
+            }
+        }
+    },
+    "device_automation": {
+        "trigger_type": {
+            "session_start": "Session Started",
+            "session_done": "Session Completed"
+        }
+    }
+}

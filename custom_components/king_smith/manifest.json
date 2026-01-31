@@ -1,0 +1,30 @@
+{
+    "domain": "king_smith",
+    "name": "King Smith Walking Pad",
+    "bluetooth": [
+        {
+            "local_name": "KS-BL*"
+        },
+        {
+            "local_name": "KS-ST-*"
+        },
+        {
+            "local_name": "KS-AP-*"
+        },
+        {
+            "local_name": "WalkingPad"
+        }
+    ],
+    "codeowners": [],
+    "config_flow": true,
+    "dependencies": [
+        "bluetooth",
+        "persistent_notification"
+    ],
+    "iot_class": "local_push",
+    "requirements": [
+        "bleak>=0.21.0",
+        "bleak-retry-connector>=3.0.0"
+    ],
+    "version": "1.0.0"
+}

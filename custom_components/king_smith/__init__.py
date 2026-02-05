@@ -5,6 +5,13 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.components import bluetooth
+from homeassistant.components.bluetooth import (
+    async_register_callback,
+    BluetoothChange,
+    BluetoothCallbackMatcher,
+    BluetoothScanningMode,
+    BluetoothServiceInfoBleak,
+)
 from homeassistant.const import Platform, CONF_NAME, CONF_MAC
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -55,6 +62,42 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "coordinator": WalkingPadCoordinator(hass, walking_pad, entry.entry_id, dict(entry.options)),
     }
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Register Bluetooth discovery callback to detect when device becomes available
+    @callback
+    def _async_on_bluetooth_event(
+        service_info: BluetoothServiceInfoBleak,
+        change: BluetoothChange,
+    ) -> None:
+        """Handle Bluetooth discovery event for this device."""
+        if change == BluetoothChange.ADVERTISEMENT:
+            if not walking_pad.connected:
+                _LOGGER.info(
+                    "Walking Pad %s discovered via Bluetooth (source: %s), attempting connection",
+                    service_info.address,
+                    service_info.source,
+                )
+                # Small delay to let ESPHome proxy fully register the device
+                async def _delayed_connect():
+                    import asyncio
+                    await asyncio.sleep(1.0)
+                    if not walking_pad.connected:
+                        try:
+                            await walking_pad.connect()
+                        except Exception as e:
+                            _LOGGER.warning("Connection attempt failed: %s", e)
+                
+                hass.async_create_task(_delayed_connect())
+
+    entry.async_on_unload(
+        async_register_callback(
+            hass,
+            _async_on_bluetooth_event,
+            BluetoothCallbackMatcher(address=address),
+            BluetoothScanningMode.ACTIVE,
+        )
+    )
+    _LOGGER.debug("Registered Bluetooth discovery callback for %s", address)
 
     # Set up mobile notification action handler
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]

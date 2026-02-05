@@ -50,8 +50,10 @@ class WalkingPadApi:
         if ble_device:
             self._ftms = FTMSController(ble_device)
             self._ftms.register_data_callback(self._on_ftms_data_update)
+            self._ftms.register_disconnect_callback(self._on_disconnect)
         
         self._callbacks: list[Callable] = []
+        self._disconnect_callbacks: list[Callable] = []
         self._status_lock = False
         self._last_cmd_time = 0.0
 
@@ -129,6 +131,20 @@ class WalkingPadApi:
         """Register a status callback."""
         self._callbacks.append(callback)
 
+    def register_disconnect_callback(self, callback: Callable) -> None:
+        """Register a disconnection callback."""
+        self._disconnect_callbacks.append(callback)
+
+    def _on_disconnect(self) -> None:
+        """Handle disconnection from device."""
+        _LOGGER.info("Walking Pad %s disconnected", self._name)
+        self._connected = False
+        for callback in self._disconnect_callbacks:
+            try:
+                callback()
+            except Exception as e:
+                _LOGGER.error("Error in disconnect callback: %s", e)
+
     @property
     def mac(self) -> str:
         """MAC address."""
@@ -197,6 +213,7 @@ class WalkingPadApi:
             if self._ftms is None:
                 self._ftms = FTMSController(fresh_device)
                 self._ftms.register_data_callback(self._on_ftms_data_update)
+                self._ftms.register_disconnect_callback(self._on_disconnect)
             else:
                 self._ftms.update_ble_device(fresh_device)
             _LOGGER.debug("Refreshed BLEDevice for %s", self._name)

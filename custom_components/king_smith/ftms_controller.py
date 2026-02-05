@@ -209,6 +209,7 @@ class FTMSController:
         # Callbacks
         self._data_callbacks: list[Callable[[TreadmillData], None]] = []
         self._status_callbacks: list[Callable[[int], None]] = []
+        self._disconnect_callbacks: list[Callable[[], None]] = []
         
         # Control point response event
         self._cp_response_event = asyncio.Event()
@@ -292,6 +293,21 @@ class FTMSController:
         """Register a callback for machine status updates."""
         self._status_callbacks.append(callback)
 
+    def register_disconnect_callback(self, callback: Callable[[], None]) -> None:
+        """Register a callback for disconnection events."""
+        self._disconnect_callbacks.append(callback)
+
+    def _on_disconnect(self, client: BleakClient) -> None:
+        """Handle disconnection from device."""
+        _LOGGER.info("Disconnected from %s", self._ble_device.address)
+        self._connected = False
+        self._has_control = False
+        for callback in self._disconnect_callbacks:
+            try:
+                callback()
+            except Exception as e:
+                _LOGGER.error("Error in disconnect callback: %s", e)
+
     def update_ble_device(self, ble_device: BLEDevice) -> None:
         """Update the BLE device reference (for reconnection with fresh device info)."""
         self._ble_device = ble_device
@@ -346,11 +362,22 @@ class FTMSController:
             return
         
         _LOGGER.info("Connecting to %s", self._ble_device.address)
-        self._client = await establish_connection(
-            BleakClient,
-            self._ble_device,
-            self._ble_device.address,
-        )
+        try:
+            self._client = await establish_connection(
+                BleakClient,
+                self._ble_device,
+                self._ble_device.address,
+                disconnected_callback=self._on_disconnect,
+                max_attempts=3,
+            )
+        except Exception as e:
+            _LOGGER.error(
+                "Failed to establish connection to %s: %s. "
+                "If using ESPHome proxy, ensure 'active: true' is set and connection slots are available.",
+                self._ble_device.address,
+                e,
+            )
+            raise
         self._connected = True
         
         # Read supported speed range

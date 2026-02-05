@@ -62,6 +62,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator[None]):
         self._walking_pad_api = walking_pad_api
         self._walking_pad_api.register_status_callback(self._async_handle_update)
         self._walking_pad_api.register_status_callback(self._create_events)
+        self._walking_pad_api.register_disconnect_callback(self._async_handle_disconnect)
         self.connected = self._walking_pad_api.connected
         self._last_update_time = NEVER_TIME
         self._debounce_cancel: CALLBACK_TYPE | None = None
